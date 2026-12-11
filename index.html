@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stella · 3D 场景建模师</title>
+
+<!-- 全部资源已本地化，无任何 CDN 依赖。见 vendor/ 目录。 -->
+<script src="./vendor/tailwind.js"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          cream: '#F2EDE3',
+          dark: '#0A0A0A',
+          'dark-blue': '#0C1520',
+        },
+        fontFamily: {
+          stix: ['"STIX Two Text"', 'serif'],
+          suisse: ['"Suisse Intl"', '"Suisse Int\'l"', 'sans-serif'],
+        },
+        keyframes: {
+          'slide-down': {
+            '0%': { opacity: '0', transform: 'translateY(-18px)' },
+            '100%': { opacity: '1', transform: 'translateY(0)' },
+          },
+          'fade-up': {
+            '0%': { opacity: '0', transform: 'translateY(18px)' },
+            '100%': { opacity: '1', transform: 'translateY(0)' },
+          },
+        },
+        animation: {
+          'slide-down': 'slide-down 0.7s ease-out both',
+          'fade-up': 'fade-up 0.75s ease-out both',
+        },
+      },
+    },
+  };
+</script>
+<style>
+  /* ---- 本地字体（原为 Google Fonts / onlinewebfonts 外链）---- */
+  @font-face {
+    font-family: 'STIX Two Text';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('./vendor/fonts/STIXTwoText-Regular.woff2') format('woff2');
+  }
+  @font-face {
+    font-family: 'STIX Two Text';
+    font-style: italic;
+    font-weight: 400;
+    font-display: swap;
+    src: url('./vendor/fonts/STIXTwoText-Italic.woff2') format('woff2');
+  }
+  @font-face {
+    font-family: 'Suisse Intl';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('./vendor/fonts/SuisseIntl.woff2') format('woff2');
+  }
+
+  html, body { margin: 0; height: 100%; background: #05070f; overflow: hidden; }
+  body {
+    font-family: "Suisse Intl", "Suisse Int'l", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    background:
+      radial-gradient(120% 90% at 50% -10%, #101a33 0%, #0a1122 38%, #05070f 72%, #03040a 100%);
+  }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 1; }
+
+  /* ---- 细微星光层（叠在画布上、文字下，screen 混合透出，像天空球上的星点闪烁）---- */
+  #stars {
+    position: fixed; inset: 0; z-index: 2;
+    pointer-events: none;
+    mix-blend-mode: screen;
+  }
+  #stars i {
+    position: absolute;
+    width: 2px; height: 2px;
+    border-radius: 50%;
+    background: rgba(255,255,255,.85);
+    animation: twinkle var(--tw, 3s) ease-in-out infinite;
+    animation-delay: var(--td, 0s);
+  }
+  #stars i::after {
+    content: "";
+    position: absolute; inset: -3px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(210,225,255,.5) 0%, transparent 70%);
+  }
+  @keyframes twinkle {
+    0%, 100% { opacity: .15; transform: scale(.7); }
+    50%      { opacity: .9;  transform: scale(1); }
+  }
+  .ui { position: fixed; z-index: 2; color: rgba(255,255,255,.72); font-family: "Suisse Intl", "Suisse Int'l", sans-serif; user-select: none; pointer-events: none; }
+  #hint { bottom: 22px; left: 50%; transform: translateX(-50%); font-size: 11px; letter-spacing: .18em; text-transform: uppercase; opacity: .55; transition: opacity 1.6s ease; white-space: nowrap; }
+  #hint.hide { opacity: 0; }
+  #tech { bottom: 20px; right: 24px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; letter-spacing: .06em; opacity: .3; text-align: right; line-height: 1.7; }
+  #load { top: 50%; left: 50%; transform: translate(-50%,-50%); font-size: 11px; letter-spacing: .3em; text-transform: uppercase; opacity: .5; }
+
+  .overlay { visibility: hidden; transition: visibility 500ms ease-out; }
+  .overlay.is-open { visibility: visible; }
+  .overlay-backdrop { opacity: 0; transition: opacity 500ms ease-out; }
+  .overlay.is-open .overlay-backdrop { opacity: 1; }
+  .overlay-x {
+    opacity: 0;
+    transform: rotate(90deg) scale(.75);
+    transition: opacity 500ms ease-out, transform 500ms ease-out;
+    transition-delay: 0ms;
+  }
+  .overlay.is-open .overlay-x {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+    transition-delay: 100ms;
+  }
+  .overlay-link, .overlay-cta {
+    opacity: 0;
+    transform: translateY(1.5rem);
+    transition: opacity 500ms ease-out, transform 500ms ease-out;
+    transition-delay: 0ms;
+  }
+  .overlay.is-open .overlay-link,
+  .overlay.is-open .overlay-cta {
+    opacity: 1;
+    transform: translateY(0);
+    transition-delay: var(--d, 0ms);
+  }
+  .icon-swap { transition: opacity 300ms ease-out, transform 300ms ease-out; }
+
+  /* ---- 简历浮层面板（新增） ---- */
+  .glass {
+    background: rgba(10, 10, 10, 0.5);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(242, 237, 227, 0.12);
+  }
+  .viewer-placeholder {
+    background:
+      radial-gradient(120% 120% at 30% 20%, rgba(91, 141, 255, 0.15), transparent 60%),
+      radial-gradient(120% 120% at 70% 80%, rgba(255, 122, 38, 0.10), transparent 60%),
+      rgba(8, 10, 14, 0.55);
+  }
+  .section-eyebrow {
+    font-size: 11px;
+    letter-spacing: .28em;
+    text-transform: uppercase;
+    color: rgba(242, 237, 227, 0.55);
+  }
+  /* ---- Variable Proximity 标题动效 ---- */
+  .variable-proximity {
+    cursor: default;
+  }
+  .variable-proximity .vp-char {
+    display: inline-block;
+    will-change: transform, opacity, color, text-shadow;
+    transition: transform .35s cubic-bezier(.22,.61,.36,1), opacity .35s ease, color .35s ease, text-shadow .35s ease;
+    transform: translateY(0);
+    text-shadow: 0 0 0 rgba(255,220,150,0);
+  }
+  /* 空格也需要占位，保持换行正常 */
+  .variable-proximity .vp-space {
+    display: inline-block;
+    width: 0.28em;
+  }
+  /* ---- 音乐播放器 ---- */
+  .music-pop {
+    animation: music-pop-in .22s ease-out;
+  }
+  @keyframes music-pop-in {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .music-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 3px;
+    border-radius: 999px;
+    background: linear-gradient(to right, rgba(242,237,227,.85) 0%, rgba(242,237,227,.85) 60%, rgba(242,237,227,.18) 60%);
+    outline: none;
+    cursor: pointer;
+  }
+  .music-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #f2ede3;
+    border: none;
+    box-shadow: 0 0 0 3px rgba(242,237,227,.15);
+    cursor: pointer;
+  }
+  .music-slider::-moz-range-thumb {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #f2ede3;
+    border: none;
+    box-shadow: 0 0 0 3px rgba(242,237,227,.15);
+    cursor: pointer;
+  }
+</style>
+</head>
+<body class="bg-black text-cream font-suisse antialiased">
+<div id="stars" aria-hidden="true"></div>
+<canvas id="c"></canvas>
+
+<!-- 背景音乐 -->
+<audio id="bgm" src="./assets/audio/dóchas.mp3" loop preload="auto"></audio>
+<!-- 自动播放被拦截时的兜底提示条 -->
+<button type="button" id="music-hint" class="pointer-events-auto fixed bottom-6 left-1/2 z-50 hidden -translate-x-1/2 items-center gap-3 rounded-full border border-cream/20 bg-[#0d1018]/90 px-5 py-3 text-sm text-cream shadow-2xl backdrop-blur-xl transition-colors hover:bg-cream/10">
+  <svg class="text-cream/70" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9 9 0 0 1 0 14"/></svg>
+  <span>点此播放背景音乐</span>
+</button>
+
+<nav class="pointer-events-none relative z-30 flex items-center justify-between px-5 pt-6 sm:px-8 md:px-12 md:pt-7 lg:px-[100px] lg:pt-[35px]">
+  <!-- 左上角 Logo：星辰 + 衬线体品牌名 -->
+  <a href="#" class="nav-home-btn pointer-events-auto flex items-center gap-2.5 font-stix text-cream leading-none text-[22px] sm:text-[24px] md:text-[26px] tracking-[0.01em] animate-slide-down [animation-delay:100ms]" aria-label="Li Yifei">
+    <svg class="shrink-0" width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <radialGradient id="star-glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#fff8ec" stop-opacity="0.9"/>
+          <stop offset="100%" stop-color="#fff8ec" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <!-- 柔和光晕 -->
+      <circle cx="12" cy="12" r="11" fill="url(#star-glow)" opacity="0.55"/>
+      <!-- 四芒星（十字星光） -->
+      <path d="M12 1.5 C12.6 6.8 13.4 10.6 17 12 C13.4 13.4 12.6 17.2 12 22.5 C11.4 17.2 10.6 13.4 7 12 C10.6 10.6 11.4 6.8 12 1.5 Z" fill="#f2ede3"/>
+      <!-- 中心小星 -->
+      <circle cx="12" cy="12" r="1.4" fill="#fff8ec"/>
+    </svg>
+    Li Yifei
+  </a>
+
+  <!-- 右上角导航：大写无衬线链接 + 描边按钮 -->
+  <div class="pointer-events-auto hidden md:flex items-center gap-6 lg:gap-8 animate-slide-down [animation-delay:250ms]">
+    <button type="button" data-panel="models" class="nav-panel-btn text-cream/75 hover:text-cream text-[11px] lg:text-[12px] font-suisse tracking-[0.22em] uppercase transition-colors">
+      Model Viewer
+    </button>
+    <button type="button" data-panel="games" class="nav-panel-btn text-cream/75 hover:text-cream text-[11px] lg:text-[12px] font-suisse tracking-[0.22em] uppercase transition-colors">
+      Game Demo
+    </button>
+    <button type="button" data-panel="resume" class="nav-panel-btn text-cream/75 hover:text-cream text-[11px] lg:text-[12px] font-suisse tracking-[0.22em] uppercase transition-colors">
+      Resume
+    </button>
+    <div class="relative">
+      <button type="button" id="music-btn" class="nav-music-btn flex h-[38px] lg:h-[44px] items-center justify-center border border-cream px-6 lg:px-7 text-cream text-[11px] lg:text-[12px] font-suisse tracking-[0.22em] uppercase hover:bg-cream/5 transition-colors" aria-label="打开音乐播放器" aria-expanded="false">
+        Music
+      </button>
+      <!-- 音乐播放器弹窗卡片 -->
+      <div id="music-pop" class="music-pop pointer-events-auto absolute right-0 top-[calc(100%+12px)] z-50 hidden w-[260px] rounded-xl border border-cream/15 bg-[#0d1018]/95 p-4 shadow-2xl backdrop-blur-xl">
+        <div class="mb-3 flex items-center gap-3">
+          <button type="button" id="music-toggle" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-cream/20 text-cream transition-colors hover:bg-cream/10" aria-label="播放/暂停">
+            <svg id="music-icon-play" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            <svg id="music-icon-pause" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+          </button>
+          <div class="min-w-0">
+            <p class="truncate text-[13px] font-suisse text-cream">Dóchas</p>
+            <p class="truncate text-[11px] text-cream/50">Sonomadic</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-3">
+          <svg class="shrink-0 text-cream/40" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9 9 0 0 1 0 14"/></svg>
+          <input type="range" id="music-volume" min="0" max="100" value="60" class="music-slider w-full" aria-label="音量">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 移动端汉堡菜单 -->
+  <div class="pointer-events-auto md:hidden flex items-center">
+    <button type="button" id="menu-toggle" class="relative z-50 flex h-10 w-10 items-center justify-center text-cream animate-slide-down [animation-delay:250ms]" aria-label="Open menu" aria-expanded="false">
+      <span class="absolute icon-swap" data-icon="menu">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/>
+        </svg>
+      </span>
+      <span class="absolute icon-swap opacity-0 -rotate-90 scale-75" data-icon="close">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+        </svg>
+      </span>
+    </button>
+  </div>
+</nav>
+
+<div id="overlay" class="overlay pointer-events-none fixed inset-0 z-40">
+  <div class="overlay-backdrop absolute inset-0 bg-dark/95 backdrop-blur-xl"></div>
+  <button type="button" id="overlay-close" class="overlay-x pointer-events-auto absolute top-6 right-5 sm:right-8 md:top-[35px] md:right-[100px] z-50 flex h-10 w-10 items-center justify-center text-cream" aria-label="Close menu">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+    </svg>
+  </button>
+
+  <div class="relative h-full w-full overflow-y-auto">
+    <div class="min-h-full flex flex-col px-5 sm:px-8 md:px-12 lg:px-[100px] py-16 md:py-12">
+
+      <!-- ============ 面板 A · 个人小游戏开发 ============ -->
+      <div data-panel="games" class="overlay-panel hidden my-auto">
+        <p class="section-eyebrow mb-2">Module 01 · Interactive</p>
+        <h2 class="font-stix font-normal text-cream text-[clamp(26px,4vw,48px)] leading-[1.05] mb-3">个人小游戏开发</h2>
+        <p class="max-w-[560px] text-cream/70 text-[15px] leading-relaxed mb-6">我的可交互游戏作品。点击下方封面即可在线试玩。</p>
+
+        <div class="glass rounded-xl overflow-hidden">
+          <!-- 游戏封面（可点击跳转） -->
+          <a href="https://qinyemove.ok.kimi.link" target="_blank" rel="noopener noreferrer" class="group block">
+            <div class="relative aspect-[2/1] overflow-hidden">
+              <img src="./assets/images/game-cover.jpg" alt="晴野行动 MEADOW STATION REMASTER 游戏封面" class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]">
+              <!-- 悬浮提示层 -->
+              <div class="absolute inset-0 flex items-center justify-center bg-black/0 transition-colors duration-300 group-hover:bg-black/35">
+                <span class="flex items-center gap-2 rounded-full border border-cream/40 bg-black/40 px-5 py-2.5 text-sm text-cream opacity-0 backdrop-blur-sm transition-opacity duration-300 group-hover:opacity-100">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3" fill="currentColor" fill-opacity="0.6"/></svg>
+                  点击试玩
+                </span>
+              </div>
+            </div>
+          </a>
+
+          <!-- 游戏信息 + 链接说明 -->
+          <div class="flex flex-col gap-4 border-t border-cream/10 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
+            <div class="min-w-0">
+              <h3 class="font-stix text-cream text-xl leading-tight">晴野行动</h3>
+              <p class="text-cream/50 text-[13px] tracking-[0.05em] mt-0.5">MEADOW STATION REMASTER · FPS</p>
+            </div>
+            <div class="flex flex-col items-start gap-1.5 sm:items-end">
+              <span class="text-cream/55 text-[13px]">点击下方链接即可在线游玩</span>
+              <a href="https://qinyemove.ok.kimi.link" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 text-cream text-sm font-medium underline decoration-cream/40 underline-offset-4 transition-colors hover:decoration-cream">
+                qinyemove.ok.kimi.link
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ 面板 B · 个人 3D 模型展示 ============ -->
+      <div data-panel="models" class="overlay-panel hidden my-auto">
+        <p class="section-eyebrow mb-3">Module 02 · 3D Art</p>
+        <h2 class="font-stix font-normal text-cream text-[clamp(26px,4vw,48px)] leading-[1.05] mb-4">个人 3D 模型展示</h2>
+        <p class="max-w-[560px] text-cream/70 text-[15px] leading-relaxed mb-10">我的 3D 场景与模型作品。下方是可旋转查看器，拖拽旋转、滚轮缩放。</p>
+
+        <div class="glass rounded-xl overflow-hidden mb-6">
+          <div class="flex items-center justify-between px-5 py-3 border-b border-cream/10">
+            <span class="text-sm text-cream/70">3D 模型查看器</span>
+            <span class="text-[10px] text-cream/40 font-mono">[ 拖拽旋转 · 滚轮缩放 · 右下角全屏 ]</span>
+          </div>
+          <div class="relative aspect-video bg-[#0a0d14]">
+            <iframe
+              title="Stella 的 3D 模型 - tbexport"
+              src="https://sketchfab.com/models/5cf73b29c1e24bf3915d6f6484b52d89/embed?autostart=1&preload=1&ui_theme=dark"
+              class="absolute inset-0 h-full w-full"
+              frameborder="0"
+              allow="autoplay; fullscreen; xr-spatial-tracking"
+              allowfullscreen
+              mozallowfullscreen="true"
+              webkitallowfullscreen="true"
+              loading="lazy"
+            ></iframe>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ 面板 C · 简历下载 ============ -->
+      <div data-panel="resume" class="overlay-panel hidden my-auto">
+        <div class="flex flex-col items-center text-center">
+          <p class="section-eyebrow mb-3">Resume</p>
+          <h2 class="font-stix font-normal text-cream text-[clamp(26px,4vw,48px)] leading-[1.05] mb-4">下载我的简历</h2>
+          <p class="max-w-[440px] text-cream/70 text-[15px] leading-relaxed mb-8">我的工作经历、技能栈与项目清单都在 PDF 里，点击下方按钮即可下载查看。</p>
+          <a href="./resume.pdf" download="李逸非简历.pdf" class="flex h-[54px] w-[220px] items-center justify-center gap-2 rounded-xl bg-cream text-sm font-medium text-dark-blue hover:opacity-90">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/>
+            </svg>
+            下载简历 PDF
+          </a>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<section class="pointer-events-none relative z-20 flex flex-col items-center px-5 sm:px-8 mt-[clamp(40px,8vh,120px)]">
+  <div class="relative flex w-full max-w-[920px] flex-col items-center gap-5 md:gap-6">
+    <!-- 阅读面：径向渐变暗场，让文字在星空花海上立住 -->
+    <div class="absolute inset-[-40%] -z-10 pointer-events-none" style="background: radial-gradient(60% 55% at 50% 48%, rgba(4,6,12,.78) 0%, rgba(4,6,12,.35) 55%, transparent 78%);"></div>
+
+    <!-- 副标题：大写宽字距，位于主标题上方 -->
+    <p class="text-center text-cream/80 text-[11px] md:text-[12px] tracking-[0.3em] uppercase font-suisse animate-fade-up [animation-delay:200ms]">3D Scene Artist &amp; Modeler</p>
+
+    <!-- 超大衬线主标题（Variable Proximity 动效：字母随鼠标距离亮起/上浮） -->
+    <h1 id="hero-title" class="variable-proximity font-stix italic text-cream text-center whitespace-nowrap text-[55px] leading-[1.1] tracking-[-0.01em] animate-fade-up [animation-delay:300ms]">
+      Crafting Worlds Shaping Realities
+    </h1>
+
+    <!-- 名字（衬线，次级） -->
+    <p class="text-center font-stix italic text-cream/70 text-[clamp(18px,2.4vw,30px)] tracking-[0.02em] animate-fade-up [animation-delay:500ms]">
+      Stella
+    </p>
+  </div>
+</section>
+
+<div class="ui" id="hint">drag&nbsp;·&nbsp;orbit&nbsp;&nbsp;&nbsp;move&nbsp;·&nbsp;stir the wind&nbsp;&nbsp;&nbsp;click&nbsp;·&nbsp;gust&nbsp;&nbsp;&nbsp;scroll&nbsp;·&nbsp;zoom</div>
+<div class="ui" id="tech">15,000 instanced grass · 950 procedural flowers<br>128² GPU fluid wind · 512 GPU particles · ray-marched light</div>
+<div class="ui" id="load">growing the garden…</div>
+
+<script>
+  // 生成细微闪烁星光（像天空球上的星点，随机位置 + 随机呼吸节奏）
+  (() => {
+    const stars = document.getElementById('stars');
+    if (!stars) return;
+    const COUNT = 60;
+    const TOP_MAX = 38;          // 星点分布的上边界（% 高度）
+    const FADE_START = 22;       // 从这个高度开始渐变淡出（% 高度）
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < COUNT; i++) {
+      const s = document.createElement('i');
+      const x = Math.random() * 100;
+      // 星光只分布在顶部天空区，不落到下方花海
+      const y = Math.random() * TOP_MAX;
+      const size = Math.random() < 0.7 ? 2 : (Math.random() < 0.5 ? 1 : 3);
+      s.style.left = x + '%';
+      s.style.top = y + '%';
+      s.style.width = size + 'px';
+      s.style.height = size + 'px';
+      // 基础亮度 + 越靠上的星越亮
+      let base = 0.3 + Math.random() * 0.5;
+      // 越靠近下缘（花海）越淡，在 FADE_START~TOP_MAX 之间线性渐变到 0，消除分割感
+      const fade = Math.max(0, Math.min(1, (TOP_MAX - y) / (TOP_MAX - FADE_START)));
+      s.style.opacity = (base * fade).toFixed(3);
+      s.style.setProperty('--tw', (2.5 + Math.random() * 4).toFixed(2) + 's');
+      s.style.setProperty('--td', (Math.random() * 5).toFixed(2) + 's');
+      frag.appendChild(s);
+    }
+    stars.appendChild(frag);
+  })();
+</script>
+<script>
+  // Variable Proximity 标题动效：字母随鼠标距离亮起/上浮/放大
+  (() => {
+    const title = document.getElementById('hero-title');
+    if (!title) return;
+
+    const RADIUS = 130;        // 影响半径（px）
+    const LIFT = 0.35;         // 光标正下方字母上浮幅度（em）
+    const SCALE = 1.08;        // 光标正下方字母放大倍率
+    const REST_OPACITY = 0.72; // 远离光标时字母的静止透明度（略压，拉开与扫过态对比）
+    const BASE_OPACITY = 1.0;  // 光标下方字母的透明度
+    const COLOR_REST = 'rgba(245,240,228,1)';
+    const COLOR_HOT = 'rgba(255,252,242,1)'; // 靠近时近乎纯白
+    // 靠近时的金色辉光（多层，模拟发光），静止态无辉光
+    const GLOW_HOT = '0 0 6px rgba(255,214,140,0.55), 0 0 18px rgba(255,196,100,0.5), 0 0 34px rgba(255,178,80,0.35)';
+
+    // 拆字母：保留 <br>，空格换成占位 span，跳过换行/缩进等无意义空白
+    const chars = [];
+    const frag = document.createDocumentFragment();
+    const walk = (node) => {
+      const nodes = Array.from(node.childNodes);
+      nodes.forEach((n) => {
+        if (n.nodeType === 3) {
+          // 文本节点：逐字符拆
+          const text = n.textContent;
+          for (const ch of text) {
+            if (ch === '\n' || ch === '\t' || ch === '\r') continue; // 跳过排版换行/缩进
+            const span = document.createElement('span');
+            if (ch === ' ') {
+              span.className = 'vp-space';
+              span.innerHTML = '&nbsp;';
+            } else {
+              span.className = 'vp-char';
+              span.textContent = ch;
+            }
+            frag.appendChild(span);
+            if (ch !== ' ') chars.push(span);
+          }
+        } else if (n.nodeType === 1) {
+          if (n.tagName === 'BR') {
+            frag.appendChild(document.createElement('br'));
+          } else {
+            walk(n);
+          }
+        }
+      });
+    };
+    walk(title);
+    title.textContent = '';
+    title.appendChild(frag);
+
+    // 计算每个字母中心位置
+    let rects = [];
+    const measure = () => {
+      rects = chars.map((s) => {
+        const r = s.getBoundingClientRect();
+        return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+      });
+    };
+    // 等字体加载完 + 入场动画结束后再测量；并额外用 setTimeout 兜底（headless 下 rAF 可能不触发）
+    const measureWhenReady = () => {
+      const doMeasure = () => measure();
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => { doMeasure(); setTimeout(doMeasure, 300); });
+      } else {
+        doMeasure();
+      }
+      setTimeout(doMeasure, 900);
+    };
+    measureWhenReady();
+    window.addEventListener('resize', measure);
+
+    let raf = 0;
+    let target = { x: -9999, y: -9999 };
+    let cur = { x: -9999, y: -9999 };
+
+    const apply = (px, py) => {
+      for (let i = 0; i < chars.length; i++) {
+        const r = rects[i];
+        if (!r) continue;
+        const dx = r.cx - px;
+        const dy = r.cy - py;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        // 高斯衰减：距离越近影响越大，半径外归零
+        const t = Math.exp(-(dist * dist) / (2 * (RADIUS / 2.6) * (RADIUS / 2.6)));
+        const s = chars[i];
+        const lift = -LIFT * t;           // 负值 = 上浮
+        const sc = 1 + (SCALE - 1) * t;
+        const op = REST_OPACITY + (BASE_OPACITY - REST_OPACITY) * t;
+        s.style.transform = `translateY(${lift}em) scale(${sc})`;
+        s.style.opacity = op.toFixed(3);
+        s.style.color = t > 0.5 ? COLOR_HOT : COLOR_REST;
+        // 扫过时叠加金色辉光，发光强度随距离衰减（静止态无辉光）
+        if (t > 0.02) {
+          const glowA = Math.min(1, t * 1.3);
+          s.style.textShadow = '0 0 ' + (6 * glowA).toFixed(1) + 'px rgba(255,214,140,' + (0.55 * glowA).toFixed(3) + '), 0 0 ' + (18 * glowA).toFixed(1) + 'px rgba(255,196,100,' + (0.5 * glowA).toFixed(3) + '), 0 0 ' + (34 * glowA).toFixed(1) + 'px rgba(255,178,80,' + (0.35 * glowA).toFixed(3) + ')';
+        } else {
+          s.style.textShadow = '0 0 0 rgba(255,220,150,0)';
+        }
+      }
+    };
+
+    const onMove = (e) => {
+      // 阻止冒泡，避免鼠标在标题上移动时误触花海风场（main.js 的 window 级 pointermove）
+      e.stopPropagation();
+      // 每次移动实时测量字母位置，彻底避免字体加载/入场动画导致的测量时机问题
+      measure();
+      target.x = e.clientX;
+      target.y = e.clientY;
+      // 同步应用 + 平滑插值双保险：立即 apply 一次，rAF 负责后续的柔和拖尾
+      cur.x = target.x;
+      cur.y = target.y;
+      apply(cur.x, cur.y);
+    };
+    const onLeave = () => {
+      target.x = -9999;
+      target.y = -9999;
+      // 立即恢复，避免依赖 rAF 才能回弹
+      apply(-9999, -9999);
+    };
+
+    // 标题容器需要接收鼠标事件（Hero 区默认 pointer-events-none）
+    title.style.pointerEvents = 'auto';
+    title.addEventListener('mousemove', onMove);
+    title.addEventListener('mouseleave', onLeave);
+
+    const loop = () => {
+      // 平滑插值，让字母有"拖尾唤醒"的柔和感
+      cur.x += (target.x - cur.x) * 0.25;
+      cur.y += (target.y - cur.y) * 0.25;
+      apply(cur.x, cur.y);
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+  })();
+</script>
+<script>
+  (() => {
+    const overlay = document.getElementById('overlay');
+    const toggle = document.getElementById('menu-toggle');
+    const closeBtn = document.getElementById('overlay-close');
+    const menuIcon = toggle.querySelector('[data-icon="menu"]');
+    const closeIcon = toggle.querySelector('[data-icon="close"]');
+    const panels = overlay.querySelectorAll('.overlay-panel');
+    let open = false;
+    let currentPanel = 'games';
+
+    const setOpen = (next) => {
+      open = next;
+      overlay.classList.toggle('is-open', open);
+      overlay.classList.toggle('pointer-events-none', !open);
+      overlay.classList.toggle('pointer-events-auto', open);
+      document.body.style.overflow = open ? 'hidden' : '';
+      toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      menuIcon.classList.toggle('opacity-0', open);
+      menuIcon.classList.toggle('rotate-90', open);
+      menuIcon.classList.toggle('scale-75', open);
+      closeIcon.classList.toggle('opacity-0', !open);
+      closeIcon.classList.toggle('-rotate-90', !open);
+      closeIcon.classList.toggle('scale-75', !open);
+      closeIcon.classList.toggle('opacity-100', open);
+      closeIcon.classList.toggle('rotate-0', open);
+      closeIcon.classList.toggle('scale-100', open);
+    };
+
+    // 切换浮层内容面板
+    const setPanel = (name) => {
+      currentPanel = name;
+      panels.forEach((p) => {
+        p.classList.toggle('hidden', p.dataset.panel !== name);
+      });
+    };
+
+    // 导航栏 / hero 的按钮点击 → 打开浮层并切到对应面板
+    document.querySelectorAll('.nav-panel-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setPanel(btn.dataset.panel);
+        setOpen(true);
+      });
+    });
+
+    // Home 按钮 → 关闭浮层，回到首屏
+    document.querySelectorAll('.nav-home-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setOpen(false));
+    });
+
+    // 移动端菜单按钮：打开浮层（默认面板）
+    toggle.addEventListener('click', () => {
+      if (!open) setPanel(currentPanel);
+      setOpen(!open);
+    });
+
+    closeBtn.addEventListener('click', () => setOpen(false));
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && open) setOpen(false);
+    });
+    window.addEventListener('beforeunload', () => { document.body.style.overflow = ''; });
+  })();
+</script>
+<script>
+  (function () {
+    const audio = document.getElementById('bgm');
+    const musicBtn = document.getElementById('music-btn');
+    const musicPop = document.getElementById('music-pop');
+    const musicToggle = document.getElementById('music-toggle');
+    const iconPlay = document.getElementById('music-icon-play');
+    const iconPause = document.getElementById('music-icon-pause');
+    const volumeSlider = document.getElementById('music-volume');
+    const musicHint = document.getElementById('music-hint');
+
+    if (!audio || !musicBtn || !musicPop) return;
+
+    // 初始音量 60%
+    const INIT_VOLUME = 0.6;
+    audio.volume = INIT_VOLUME;
+    volumeSlider.value = INIT_VOLUME * 100;
+    updateSliderFill();
+
+    function updateSliderFill() {
+      const pct = volumeSlider.value;
+      volumeSlider.style.background =
+        'linear-gradient(to right, rgba(242,237,227,.85) 0%, rgba(242,237,227,.85) ' + pct +
+        '%, rgba(242,237,227,.18) ' + pct + '%)';
+    }
+
+    function setPlayingIcon(playing) {
+      iconPlay.classList.toggle('hidden', playing);
+      iconPause.classList.toggle('hidden', !playing);
+    }
+
+    // 播放/暂停
+    function togglePlay() {
+      if (audio.paused) {
+        audio.play().then(() => setPlayingIcon(true)).catch(() => {});
+      } else {
+        audio.pause();
+        setPlayingIcon(false);
+      }
+    }
+
+    // 尝试自动播放（可能被浏览器拦截）
+    function tryAutoplay() {
+      audio.play().then(() => {
+        setPlayingIcon(true);
+        hideHint();
+      }).catch(() => {
+        // 被拦截：显示兜底提示
+        showHint();
+      });
+    }
+
+    function showHint() { if (musicHint) { musicHint.classList.remove('hidden'); musicHint.classList.add('flex'); } }
+    function hideHint() { if (musicHint) { musicHint.classList.add('hidden'); musicHint.classList.remove('flex'); } }
+
+    // 弹窗开关
+    function togglePop(force) {
+      const willOpen = typeof force === 'boolean' ? force : musicPop.classList.contains('hidden');
+      musicPop.classList.toggle('hidden', !willOpen);
+      musicBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    }
+
+    musicBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePop();
+    });
+
+    musicToggle.addEventListener('click', togglePlay);
+
+    volumeSlider.addEventListener('input', () => {
+      audio.volume = volumeSlider.value / 100;
+      updateSliderFill();
+    });
+
+    // 点击弹窗外部时收起
+    document.addEventListener('click', (e) => {
+      if (musicPop.classList.contains('hidden')) return;
+      if (!musicPop.contains(e.target) && !musicBtn.contains(e.target)) {
+        togglePop(false);
+      }
+    });
+
+    // 兜底提示条：点一下就播放
+    if (musicHint) {
+      musicHint.addEventListener('click', () => {
+        audio.play().then(() => { setPlayingIcon(true); hideHint(); }).catch(() => {});
+      });
+    }
+
+    // 音频自然结束时（loop 已设，这里兜底），保持图标同步
+    audio.addEventListener('play', () => setPlayingIcon(true));
+    audio.addEventListener('pause', () => setPlayingIcon(false));
+
+    // 页面加载后尝试自动播放
+    tryAutoplay();
+  })();
+</script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/build/three.module.js",
+    "three/addons/": "./vendor/three/examples/jsm/"
+  }
+}
+</script>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
